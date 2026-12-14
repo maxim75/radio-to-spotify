@@ -23,7 +23,7 @@ export default defineConfig({
     outDir: '../static/dist',
     emptyOutDir: true,
     manifest: true,
-    rollupOptions: {
+    rolldownOptions: {
       input: 'ts/main.tsx',
       output: {
         entryFileNames: '[name].js',
