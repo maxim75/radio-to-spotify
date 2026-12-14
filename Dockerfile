@@ -16,7 +16,7 @@ RUN npm run build
 FROM python:3.13
 
 # Install uv
-COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
 
 WORKDIR /app
 
