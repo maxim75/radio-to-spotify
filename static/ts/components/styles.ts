@@ -347,3 +347,15 @@ export const WarningNote = styled.div`
   font-size: 13px;
   line-height: 1.5;
 `;
+
+// A station whose last scrape needs attention: failed, cut short, or missed a night.
+export const ScrapeWarning = styled.span`
+  display: block;
+  font-size: 12px;
+  color: #8a6d3b;
+  background-color: #fcf8e3;
+  border: 1px solid #faebcc;
+  border-radius: 3px;
+  padding: 3px 6px;
+  margin-top: 4px;
+`;

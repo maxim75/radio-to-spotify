@@ -61,3 +61,18 @@ export interface Station {
   // /api/stations rather than hardcoding the values a second time.
   source: string;
 }
+
+// One station's last scrape, as /api/scrape-status reports it.
+export interface ScrapeEntry {
+  scraped_at: string;
+  ok: boolean;
+  tracks: number | null;
+  error: string | null;
+}
+
+export interface StationScrapeStatus {
+  // null until the station's first scrape after this was deployed.
+  last: ScrapeEntry | null;
+  // Worked out server-side (scrape_status.warnings_for), where it is tested.
+  warnings: string[];
+}

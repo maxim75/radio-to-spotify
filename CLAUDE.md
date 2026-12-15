@@ -39,7 +39,7 @@ Python tests run under pytest (in the `dev` dependency group, so `uv sync` insta
 uv run pytest
 ```
 
-`[tool.pytest.ini_options]` puts the repo root on `pythonpath` because the app is flat modules rather than an installed package. Coverage is partial — the task store, `create_playlist_from_csv` progress, the progress route, `scrape_and_upload_playlists`' outcome accounting, and the station config (its parser, its atomic writer and the `/api/stations` CRUD). The scrapers themselves and all live Spotify/S3 network paths are untested.
+`[tool.pytest.ini_options]` puts the repo root on `pythonpath` because the app is flat modules rather than an installed package. Coverage is partial — the task store, `create_playlist_from_csv` progress, the progress route, `scrape_and_upload_playlists`' outcome accounting, the station config (its parser, its atomic writer and the `/api/stations` CRUD), and the scrape status with its warnings. The scrapers themselves and all live Spotify/S3 network paths are untested.
 
 CI (`.github/workflows/ci.yml`) runs on every pull request and push to `main`, in three jobs: `uv sync --locked` + `pytest`, `npm ci` + `npm run build` on Node 22, and a `docker build` whose container must answer `/health`, refuse `/` without credentials and serve it with them. The frontend job uses Node 22 to match the Dockerfile's `node:22-slim`: a `package-lock.json` written by a newer local npm can pass `npm ci` on a laptop and still fail in the image, and it did once.
 
@@ -64,6 +64,12 @@ Pipeline: scrape → CSV on disk → S3 bucket `radio-playlists` → Spotify pla
 CSVs are written to `load_playlist.DATA_DIR`, which defaults to `/var/data` and is overridable with `PLAYLIST_DATA_DIR`. That default only exists inside the container (`docker-compose.yaml` mounts `./data:/var/data`), so set the env var for a bare macOS run. Station ids are no longer in the code at all — they live in `station_playlists.json` — but the `radio-playlists` bucket name is still a literal scattered across `app.py`, `load_playlist.py`, and `spotify_playlist.py`.
 
 `scrape_and_upload_playlists()` in `app.py` is the single scrape path shared by `/load_playlist` and the cron job. It loops over `station_playlists.load_stations()` and dispatches on each record's `source` (`scrape_one_station`), so **the config file decides what gets scraped** — there is no hardcoded station anywhere. An empty config is reported as a `("config", ...)` failure rather than a clean run, because it now means nothing is scraped at all. It **only uploads a playlist that contains tracks**, and one failing source never aborts the others — it returns `(uploaded, failures)` so both callers can report per-station outcomes. A station lands in `uploaded` only once S3 has confirmed the object; a rejected upload is a `failures` entry, not a silent success.
+
+### Scrape status and warnings
+
+The log alone hid a station that stopped scraping, or one Radoxo cut off at 100 tracks, so `scrape_and_upload_playlists` also records each station's outcome (`scraped_at`, `ok`, `tracks`, `error`) through **[scrape_status.py](scrape_status.py)** into `scrape_status.json` on the data volume (`SCRAPE_STATUS_PATH` overrides). The file is merged, not replaced, so a station keeps its last entry when a run skips it, and it is written atomically under a lock. A write that fails is logged and returns `False`; it never turns a good scrape into a reported failure.
+
+`GET /api/scrape-status` returns every *configured* station with its last entry (or `null` before its first scrape) and the warnings from `warnings_for`: the last scrape failed, it returned exactly the source's cap (`SUSPECT_TRACK_COUNTS`, so far only Radoxo's 100), or nothing has been scraped for over `STALE_AFTER` (36h). Warnings are computed server-side because the frontend has no tests. The Stations page shows the last scrape under each station, the warnings, and a count of stations that need attention. A capped scrape is also logged at WARNING.
 
 ### HTTP Basic Auth
 
