@@ -182,7 +182,7 @@ Spotify playlist and the CSVs already in S3 are untouched.
 
 ### Spotify auth
 
-`SessionCacheHandler` (a spotipy `CacheHandler`) stores `spotify_token_info` in the Flask session cookie instead of the `.cache*` files. Flow: `/spotify/auth` → Spotify → `/callback` → `handle_oauth_callback(code, session)`.
+`SessionCacheHandler` (a spotipy `CacheHandler`) stores `spotify_token_info` in the Flask session cookie instead of the `.cache*` files. That cookie is therefore marked `Secure` unless `SESSION_COOKIE_SECURE` is explicitly false (`session_cookie_secure` in `app.py`; unset or unrecognised values stay Secure). `http://localhost` counts as secure in browsers, so local development needs no opt-out; plain HTTP on any other host does. Flow: `/spotify/auth` → Spotify → `/callback` → `handle_oauth_callback(code, session)`.
 
 Two rules govern what you pass as the session, and getting either wrong is silent:
 

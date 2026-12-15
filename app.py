@@ -30,6 +30,21 @@ BASIC_AUTH_DISABLED = os.environ.get("BASIC_AUTH_DISABLED", "").strip().lower() 
     "1", "true", "yes", "on"
 )
 
+
+def session_cookie_secure(value):
+    """
+    Whether the session cookie gets the Secure flag, from SESSION_COOKIE_SECURE.
+
+    The cookie carries the Spotify token, so it is Secure unless the variable says
+    otherwise in plain words: unset, empty or a typo all stay Secure. Production is
+    served over HTTPS (Spotify requires an https:// redirect URI off localhost); only
+    plain-HTTP local development needs SESSION_COOKIE_SECURE=false.
+    """
+    return (value or "").strip().lower() not in ("0", "false", "no", "off")
+
+
+SESSION_COOKIE_SECURE = session_cookie_secure(os.environ.get("SESSION_COOKIE_SECURE"))
+
 # Set up logging
 console_handler = logging.StreamHandler()
 console_handler.setLevel(logging.DEBUG)
@@ -73,11 +88,19 @@ if not os.environ.get('FLASK_SECRET_KEY'):
 
 # Configure session settings for security
 app.config.update(
-    SESSION_COOKIE_SECURE=False,  # Set to True in production with HTTPS
+    # Never sent over plain HTTP: the cookie holds the Spotify token. See
+    # session_cookie_secure for the local-development opt-out.
+    SESSION_COOKIE_SECURE=SESSION_COOKIE_SECURE,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
     PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=1)  # Session expires after 1 hour
 )
+
+if not SESSION_COOKIE_SECURE:
+    logging.warning(
+        "SESSION_COOKIE_SECURE is false - the session cookie, which carries the Spotify "
+        "token, is sent over plain HTTP. Use this for local development only."
+    )
 
 if BASIC_AUTH_DISABLED:
     logging.warning("HTTP Basic Auth is DISABLED via BASIC_AUTH_DISABLED - do not use this in production")
