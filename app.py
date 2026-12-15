@@ -13,6 +13,7 @@ import datetime
 import spotify_playlist
 import playlist_batch
 import station_playlists
+import scrape_status
 from urllib.parse import urlencode
 from io import StringIO
 import uuid
@@ -203,6 +204,8 @@ def scrape_and_upload_playlists():
     """
     uploaded = []
     failures = []
+    # One entry per station, for the Stations page; see scrape_status.
+    results = {}
 
     stations = station_playlists.load_stations()
     if not stations:
@@ -223,8 +226,18 @@ def scrape_and_upload_playlists():
             # empty frame instead of raising still cannot write a junk file to S3.
             if playlist_df.empty:
                 failures.append((station_id, "scrape produced no tracks - not uploaded"))
+                results[station_id] = scrape_status.make_entry(
+                    False, 0, "scrape produced no tracks"
+                )
                 logging.error(f"Station {station_id} produced no tracks - skipping upload")
                 continue
+
+            track_count = len(playlist_df)
+            if scrape_status.is_suspect_count(station["source"], track_count):
+                logging.warning(
+                    f"{station_id}: exactly {track_count} tracks from {station['source']} - "
+                    f"the day was probably cut short"
+                )
 
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             filename = os.path.join(load_playlist.DATA_DIR, f"playlist_{station_id}_{timestamp}.csv")
@@ -233,18 +246,27 @@ def scrape_and_upload_playlists():
             playlist_df.to_csv(filename, index=False, encoding="utf-8")
             object_name = filename.split("/")[-1]
             logging.info(
-                f"{station_id}: scraped {len(playlist_df)} tracks from {station['source']}"
+                f"{station_id}: scraped {track_count} tracks from {station['source']}"
             )
             # upload_file_to_s3 swallows its exceptions, so this return value is the only
             # sign the object never landed. Appending regardless reported a playlist as
             # uploaded when S3 had rejected it, in the cron log and in /load_playlist alike.
             if playlist_upload.upload_file_to_s3(filename, "radio-playlists", object_name):
                 uploaded.append(object_name)
+                results[station_id] = scrape_status.make_entry(True, track_count)
             else:
                 failures.append((station_id, f"upload to S3 failed for {object_name}"))
+                results[station_id] = scrape_status.make_entry(
+                    False, track_count, "upload to S3 failed"
+                )
         except Exception as e:
             failures.append((station_id, str(e)))
+            results[station_id] = scrape_status.make_entry(False, None, str(e))
             logging.error(f"Error scraping station {station_id}: {e}")
+
+    # record_results logs its own failure; a status that could not be saved must not
+    # turn a good scrape into a reported failure.
+    scrape_status.record_results(results)
 
     return uploaded, failures
 
@@ -585,6 +607,24 @@ def api_stations():
         'stations': station_playlists.load_stations(),
         # So the edit form's source dropdown has one source of truth, not two.
         'sources': list(station_playlists.SOURCES),
+    }
+
+
+@app.route('/api/scrape-status')
+def api_scrape_status():
+    """Each configured station's last scrape and the warnings it raises"""
+    status = scrape_status.load_status()
+    return {
+        'status': 'success',
+        'stations': {
+            station['station_id']: {
+                'last': status.get(station['station_id']),
+                'warnings': scrape_status.warnings_for(
+                    station, status.get(station['station_id'])
+                ),
+            }
+            for station in station_playlists.load_stations()
+        },
     }
 
 
