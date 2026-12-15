@@ -54,10 +54,21 @@ jobs:
       - run: docker build -t radio-to-spotify:ci .
       # Start the image the way production does and check it answers: /health with no
       # credentials, a page only with them. Throwaway credentials, no AWS or Spotify.
+      #
+      # The data volume is seeded the way root-run images left production's: files
+      # owned by root, the token 0600. The app must still run as non-root, read that
+      # token and write the station config, or the nightly job breaks after deploy.
       - name: Smoke test the container
         run: |
-          docker run -d --name app -p 8001:8001 \
+          docker volume create appdata
+          docker run --rm --user 0 --entrypoint sh -v appdata:/var/data radio-to-spotify:ci -c '
+            echo "{\"refresh_token\": \"ci\"}" > /var/data/spotify_token.json &&
+            chmod 600 /var/data/spotify_token.json &&
+            cp /app/station_playlists.json /var/data/station_playlists.json &&
+            echo "time,artist_name,song_name" > /var/data/playlist_old.csv'
+          docker run -d --name app -p 8001:8001 -v appdata:/var/data \
             -e BASIC_AUTH_USERNAME=ci -e BASIC_AUTH_PASSWORD=ci \
+            -e STATION_PLAYLISTS_CONFIG=/var/data/station_playlists.json \
             radio-to-spotify:ci
           for i in $(seq 30); do
             curl -sf http://localhost:8001/health && break
@@ -67,6 +78,24 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8001/)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -u ci:ci http://localhost:8001/)" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' -u ci:ci http://localhost:8001/static/main.js)" = 200
+
+          # Every uWSGI process runs as the app user, never root.
+          uids=$(docker exec app sh -c 'for s in /proc/[0-9]*/status; do grep -q "^Name:.*uwsgi" $s && awk "/^Uid:/ {print \$2}" $s; done' | sort -u)
+          echo "uwsgi uids: $uids"
+          test -n "$uids"
+          # An explicit if: bash -e ignores a failing command negated with !, so
+          # `! echo ... | grep` could never fail the step.
+          if echo "$uids" | grep -qx 0; then
+            echo "uwsgi is running as root"
+            exit 1
+          fi
+
+          # The root-owned token is readable, and the config on the volume writable.
+          docker exec --user app app cat /var/data/spotify_token.json > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u ci:ci -X POST \
+            -H 'Content-Type: application/json' \
+            -d '{"station_id": "cicheck", "playlist_name": "CI", "source": "radoxo"}' \
+            http://localhost:8001/api/stations)" = 200
       - name: Container log
         if: always()
         run: docker logs app || true

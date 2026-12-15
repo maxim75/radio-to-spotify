@@ -20,6 +20,13 @@ COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
 
 WORKDIR /app
 
+# The app runs as this unprivileged user; docker-entrypoint.sh drops to it. A fixed
+# uid, so files on the host's ./data volume have a stable owner across rebuilds. The
+# home directory is for the latest-user-agents cache, which lives under $HOME.
+RUN groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --create-home --home-dir /home/app \
+       --shell /usr/sbin/nologin app
+
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
@@ -45,6 +52,20 @@ COPY station_playlists.json ./
 # static_folder='static/dist'). Without these every page 500s with TemplateNotFound.
 COPY templates/ ./templates/
 COPY --from=frontend /build/static/dist ./static/dist
+
+# The only places the app writes: its log directory and the data volume. /app itself
+# stays root-owned and read-only to the app.
+RUN mkdir -p /app/logs /var/data && chown app:app /app/logs /var/data
+
+# Keep the station config on the volume even when the container is started without
+# docker-compose: /app is not writable by the app user, so the default path there
+# could never be saved. docker-compose.yaml sets the same value.
+ENV STATION_PLAYLISTS_CONFIG=/var/data/station_playlists.json
+
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh
+# Starts as root only to hand the volume to "app", then runs CMD as "app".
+ENTRYPOINT ["docker-entrypoint.sh"]
 
 # Declare the port so reverse proxies (Traefik/Caddy) can discover the backend
 EXPOSE 8001
