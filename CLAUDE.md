@@ -43,7 +43,7 @@ uv run pytest
 
 CI (`.github/workflows/ci.yml`) runs on every pull request and push to `main`, in three jobs: `uv sync --locked` + `pytest`, `npm ci` + `npm run build` on Node 22, and a `docker build` whose container must answer `/health`, refuse `/` without credentials and serve it with them. The frontend job uses Node 22 to match the Dockerfile's `node:22-slim`: a `package-lock.json` written by a newer local npm can pass `npm ci` on a laptop and still fail in the image, and it did once.
 
-There is no frontend test runner, no linter config, and no database — README sections describing `flake8`, `npm test`, `npm run lint`, `npm run dev`, and `flask db` describe things that do not exist in this repo. The README's API endpoint list is also stale; read `app.py` for the real routes.
+There is no frontend test runner, no linter config, and no database. `flask routes` (with `BASIC_AUTH_DISABLED=true`) lists the real routes.
 
 Credentials come from `.env` (copy `.env.template`): `SPOTIPY_CLIENT_ID/SECRET/REDIRECT_URI`, `AWS_ACCESS_KEY_ID/SECRET_ACCESS_KEY/REGION`, `BASIC_AUTH_USERNAME/PASSWORD`. `.flaskenv` sets `FLASK_APP`/debug. Only `spotify_playlist.py` calls `load_dotenv()`, so AWS vars reaching `playlist_upload.py`/`app.py` depend on that import happening first (it does, via `app.py`) — don't reorder imports in `app.py` casually.
 
@@ -170,8 +170,7 @@ holds across minutes of Spotify calls.
 ### The configuration page
 
 `/stations` lists the configured stations and `/stations/new` + `/stations/<id>` add
-and edit one, over `GET/POST/PUT/DELETE /api/stations[/<station_id>]`. `/config` was
-already taken by the AWS-key debug route, hence the naming. `validate_station` in
+and edit one, over `GET/POST/PUT/DELETE /api/stations[/<station_id>]`. `validate_station` in
 `app.py` is the only validation: a station id must match `STATION_ID_RE` (it becomes
 part of an S3 key and a URL path), a playlist name must fit Spotify's 100 characters,
 and the source must be one the app can actually scrape. Each mutating route does its
@@ -193,6 +192,6 @@ Never build a client without checking `has_cached_token(session_data)` first. `c
 
 The non-session variants (`create_spotify_client`, `get_user_playlists`, `get_playlist_tracks`) were removed — they authenticated against an empty cache and could only ever fail.
 
-### Two Vite configs
+### Vite config
 
-Root `vite.config.ts` (root `./static`, `/api` proxy, `@` alias) is **not the one used** — builds run from `static/`, so `static/vite.config.ts` applies: entry `ts/main.tsx`, output `../static/dist/main.js` with a manifest plus a plugin copying `placeholder-album.png`. Edit `static/vite.config.ts` for build changes.
+`static/vite.config.ts` is the only one: entry `ts/main.tsx`, output `../static/dist/main.js` with a manifest plus a plugin copying `placeholder-album.png`. npm is the package manager; `static/package-lock.json` is the only lockfile.
