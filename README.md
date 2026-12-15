@@ -12,6 +12,18 @@ Every night at 23:40 (UTC in the container) the app:
 
 Stations are configured on the **Stations** page, which edits `station_playlists.json`. Nothing about which stations are scraped is hardcoded.
 
+### When a scrape goes wrong
+
+The Stations page shows when each station was last scraped and how many tracks came back. It flags a station when:
+
+- **its last scrape failed**, with the error (for example a `403` when the site blocks the scraper);
+- **Radoxo returned exactly 100 tracks**, which means the day was cut short and the rest of it is missing;
+- **it hasn't been scraped for more than 36 hours**, which means the nightly run was missed.
+
+A banner at the top counts the stations that need attention. The results are kept in `scrape_status.json` on the data volume, so a station shows "Not scraped yet" until its first run after a fresh install.
+
+To check past nights from the CSVs already in S3, run `scripts/check_radoxo.py` inside the container; its opening comment explains how.
+
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/), which manages Python 3.13 and every Python dependency
@@ -81,7 +93,7 @@ Basic Auth and the session cookie, which carries the Spotify token, both rely on
 | --- | --- |
 | `/` | The scraped CSVs in S3: make a Spotify playlist from one, or add a date range of a station's files to its playlist |
 | `/spotify` | Your Spotify playlists, with a merge |
-| `/stations` | Add, edit and remove stations |
+| `/stations` | Add, edit and remove stations, and see each one's last scrape and any warnings |
 | `/load_playlist` | Run the scrape now instead of waiting for the night |
 | `/health` | Liveness check; no login needed |
 
@@ -96,6 +108,7 @@ playlist_upload.py      S3 upload, download and listing
 spotify_playlist.py     Spotify login, track search and playlist writes
 playlist_batch.py       adding stored CSVs to a station's playlist
 station_playlists.py    the station configuration
+scrape_status.py        each station's last scrape and the warnings shown for it
 spotify_token_store.py  the stored token the nightly job logs in with
 scripts/                one-off diagnostics, e.g. check_radoxo.py
 static/ts/              the React frontend
