@@ -41,6 +41,8 @@ uv run pytest
 
 `[tool.pytest.ini_options]` puts the repo root on `pythonpath` because the app is flat modules rather than an installed package. Coverage is partial — the task store, `create_playlist_from_csv` progress, the progress route, `scrape_and_upload_playlists`' outcome accounting, and the station config (its parser, its atomic writer and the `/api/stations` CRUD). The scrapers themselves and all live Spotify/S3 network paths are untested.
 
+CI (`.github/workflows/ci.yml`) runs on every pull request and push to `main`, in three jobs: `uv sync --locked` + `pytest`, `npm ci` + `npm run build` on Node 22, and a `docker build` whose container must answer `/health`, refuse `/` without credentials and serve it with them. The frontend job uses Node 22 to match the Dockerfile's `node:22-slim`: a `package-lock.json` written by a newer local npm can pass `npm ci` on a laptop and still fail in the image, and it did once.
+
 There is no frontend test runner, no linter config, and no database — README sections describing `flake8`, `npm test`, `npm run lint`, `npm run dev`, and `flask db` describe things that do not exist in this repo. The README's API endpoint list is also stale; read `app.py` for the real routes.
 
 Credentials come from `.env` (copy `.env.template`): `SPOTIPY_CLIENT_ID/SECRET/REDIRECT_URI`, `AWS_ACCESS_KEY_ID/SECRET_ACCESS_KEY/REGION`, `BASIC_AUTH_USERNAME/PASSWORD`. `.flaskenv` sets `FLASK_APP`/debug. Only `spotify_playlist.py` calls `load_dotenv()`, so AWS vars reaching `playlist_upload.py`/`app.py` depend on that import happening first (it does, via `app.py`) — don't reorder imports in `app.py` casually.

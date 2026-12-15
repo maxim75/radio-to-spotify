@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv publishes no moving major tag (no v10), only exact versions.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      # --locked fails if uv.lock is out of date with pyproject.toml.
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: static
+    steps:
+      - uses: actions/checkout@v7
+      # Same major as the Dockerfile's node:22-slim, so npm ci here behaves like the
+      # image build: a lockfile that only a newer npm accepts fails here first.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: static/package-lock.json
+      - run: npm ci
+      # tsc type-checks, then vite builds dist/main.js.
+      - run: npm run build
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t radio-to-spotify:ci .
+      # Start the image the way production does and check it answers: /health with no
+      # credentials, a page only with them. Throwaway credentials, no AWS or Spotify.
+      - name: Smoke test the container
+        run: |
+          docker run -d --name app -p 8001:8001 \
+            -e BASIC_AUTH_USERNAME=ci -e BASIC_AUTH_PASSWORD=ci \
+            radio-to-spotify:ci
+          for i in $(seq 30); do
+            curl -sf http://localhost:8001/health && break
+            sleep 1
+          done
+          echo
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8001/)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u ci:ci http://localhost:8001/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -u ci:ci http://localhost:8001/static/main.js)" = 200
+      - name: Container log
+        if: always()
+        run: docker logs app || true
