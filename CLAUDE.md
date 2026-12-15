@@ -33,6 +33,8 @@ docker-compose up --build -d
 
 The Docker image installs deps with `uv sync --locked --group prod` and puts `/app/.venv/bin` on `PATH`, so `uwsgi` and `python` resolve directly inside the container without `uv run`.
 
+The app runs as the unprivileged user `app` (uid/gid 10001), never root. The container starts as root only for `docker-entrypoint.sh`, which `chown`s `/var/data` and `/app/logs` to `app` and then `exec`s the CMD through `setpriv`. Images before this ran as root, so production's volume held root-owned files, the `0600` token among them. The chown on every start migrates those and anything a root `docker exec` leaves behind. `/app` stays root-owned and read-only to the app, so anything the app writes must go under `/var/data` (which is why the image sets `STATION_PLAYLISTS_CONFIG` there) or `/app/logs`. The entrypoint also sets `HOME=/home/app`, because `latest-user-agents` keeps its cache under `$HOME` and every scrape needs it. On the host, `./data` ends up owned by uid 10001, so editing those files by hand needs `sudo`.
+
 Python tests run under pytest (in the `dev` dependency group, so `uv sync` installs it):
 
 ```bash
