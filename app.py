@@ -19,8 +19,6 @@ from io import StringIO
 import uuid
 import threading
 
-AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID")
-
 # HTTP Basic Auth credentials. Read after `import spotify_playlist`, which is what
 # calls load_dotenv() and populates the environment from .env.
 BASIC_AUTH_USERNAME = os.environ.get("BASIC_AUTH_USERNAME")
@@ -452,13 +450,6 @@ def health():
     touch S3 or Spotify, so an outage in either does not get the container restarted.
     """
     return {'status': 'ok'}, 200
-
-@app.route('/config')
-def config():
-    if AWS_ACCESS_KEY_ID:
-        return f"AWS_ACCESS_KEY_ID {AWS_ACCESS_KEY_ID[:4]}"
-    else:
-        return "AWS_ACCESS_KEY_ID is not set"
 
 @app.route('/playlists')
 def list_playlists():
